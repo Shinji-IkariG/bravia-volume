@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.braviavolume'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'org.braviavolume'
+        minSdk 28
+        // Keep the tested Android TV behavior for the non-SDK audio interfaces.
+        targetSdk 28
+        versionCode rootProject.releaseCode
+        versionName rootProject.releaseName
+    }
+    lint {
+        // Sideload only. Raising the target changes access to the audio interfaces.
+        disable 'ExpiredTargetSdkVersion'
+    }
+    // Keep every language available for the in-app language selector.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            debuggable false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.android.tools:r8:8.3.37'
+}
+
+// Bundle the project license with every install.
+def licenseAssets = tasks.register('prepareLicenseAssets', Sync) {
+    from(rootProject.file('LICENSE'))
+    into(layout.buildDirectory.dir('generated/volumeLicense'))
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/volumeLicense'))
+tasks.named('preBuild').configure { dependsOn(licenseAssets) }

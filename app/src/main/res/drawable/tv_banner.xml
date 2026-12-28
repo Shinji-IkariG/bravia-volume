@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp" android:height="90dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#102437" android:pathData="M0,0H320V180H0Z" />
+    <path android:strokeColor="#78F5D1" android:strokeLineCap="round" android:strokeWidth="8"
+        android:pathData="M36,83V97M52,70V110M68,55V125M84,74V106M100,83V97" />
+    <!-- BRAVIA -->
+    <path android:strokeColor="#F1F7FE" android:strokeWidth="5" android:strokeLineJoin="round"
+        android:pathData="M128,58V90H140C153,90 153,74 140,74H128H139C151,74 151,58 139,58Z
+            M160,92V58H172C185,58 185,75 172,75H160M170,75L183,92
+            M191,92L203,58H205L217,92 M195,81H213
+            M218,56L229,90H231L242,56 M252,56V92
+            M262,92L274,58H276L288,92 M266,81H284" />
+    <!-- VOLUME -->
+    <path android:strokeColor="#78F5D1" android:strokeWidth="3.1" android:strokeLineJoin="round"
+        android:pathData="M126,107L133,126H134L141,107
+            M157,116C157,103 173,103 173,116C173,130 157,130 157,116Z
+            M190,106V126H203 M218,106V119C218,129 232,129 232,119V106
+            M247,127V107L254,118L261,107V127 M289,107H277V126H289 M277,116H287" />
+</vector>
