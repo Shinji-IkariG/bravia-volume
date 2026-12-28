@@ -49,10 +49,10 @@ ALLOWED = {
 LOCAL_DIRS = {".gradle", ".idea", "app/build", "build"}
 CLASSES = (
     "MainActivity", "VolumeService", "BootReceiver", "Options", "BluetoothController",
-    "AudioContract", "AudioControl", "PcmBackend", "PcmController", "VolumePolicy",
+    "AudioContract", "AudioControl", "PcmBackend", "PcmController", "PcmWriter", "VolumePolicy",
     "AudioRoute", "Dashboard", "Art",
 )
-TESTS = ("AudioContractTest", "BluetoothControllerTest", "VolumePolicyTest")
+TESTS = ("AudioContractTest", "BluetoothControllerTest", "VolumePolicyTest", "PcmWriterTest")
 for source, classes in (("main", CLASSES), ("test", TESTS)):
     ALLOWED.update(f"app/src/{source}/java/{PACKAGE.replace('.', '/')}/{name}.java" for name in classes)
 ALLOWED.update(f"app/src/main/res/{q}/strings.xml"

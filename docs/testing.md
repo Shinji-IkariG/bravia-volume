@@ -10,7 +10,7 @@ The v1.1 app was exercised on a Sony XR-75X90K running Hong Kong firmware 6.7612
 | --- | --- |
 | Both controls off | The foreground service stopped. |
 | No PCM grant | Bluetooth requests worked. Optical setup showed the grant instructions. |
-| Calibration and key repeats | The system index, remembered level and vendor readback agreed at rest. A fast burst can skip intermediate writes. |
+| Calibration and key repeats | The system index and vendor readback agreed at rest. Check progress during a hold separately, as described below. |
 | Intentional zero | A 1 → 0 key step and applying zero in calibration both saved zero. This TV also mutes on an explicit set-to-zero command. |
 | Temporary mute and standby | A temporary zero did not replace the last write. Unmuting or waking reapplied the saved value. |
 | Bluetooth reconnect | The TV reported absolute volume support again. The app sent a new disable request. Bluetooth key changes left the optical value alone. |
@@ -23,10 +23,19 @@ Other TV models, Android releases and sound systems require their own checks. A 
 ## Architecture
 
 - [VolumeService](../app/src/main/java/org/braviavolume/VolumeService.java) owns the single foreground notification. Its non-exported boot receiver handles locked boot, normal boot and package replacement. The launcher never opens at boot.
-- [BluetoothController](../app/src/main/java/org/braviavolume/BluetoothController.java) listens for A2DP, audio-device, adapter and screen events. It submits a global, one-way request to use TV-side gain. The app checks the installed framework’s interface, signature and generated transaction metadata. It stops if the contract cannot be verified. It never stores a speaker address or edits a persistent Bluetooth property.
+- [BluetoothController](../app/src/main/java/org/braviavolume/BluetoothController.java) listens for A2DP, audio-device, adapter and screen events. It submits a global, one-way request to use TV-side gain. A short burst covers reconnection negotiation, then successful submissions stop until another event. Android handles every volume key. The app checks the installed framework’s interface, signature and generated transaction metadata. It stops if the contract cannot be verified. It never stores a speaker address or edits a persistent Bluetooth property.
 - [AudioRoute](../app/src/main/java/org/braviavolume/AudioRoute.java) checks the active media device and Sony’s `audio.speakers` preference. The optical port on the reference TV uses the speaker volume index. Ambiguous speaker routes are paused if the Sony setting cannot be read. There is no independent cable or format sensor.
-- [PcmController](../app/src/main/java/org/braviavolume/PcmController.java) serializes calibration, restoration and remote changes. A newer action invalidates superseded work. The system may still finish a vendor call already in progress. [PcmBackend](../app/src/main/java/org/braviavolume/PcmBackend.java) verifies the system package, signature, permission and service descriptor before using the TV’s proxy for `g_audio__digital_audio_out_volume`.
+- [PcmController](../app/src/main/java/org/braviavolume/PcmController.java) serializes calibration, restoration and remote changes. [PcmWriter](../app/src/main/java/org/braviavolume/PcmWriter.java) keeps one call in flight and one pending target. During a hold it samples the native index just before writing, even when a newer step arrived during the output check. Mute, output changes and calibration invalidate the previous operation. The system may still finish a call already in progress. [PcmBackend](../app/src/main/java/org/braviavolume/PcmBackend.java) verifies the system package, signature, permission and service descriptor before using the TV’s proxy for `g_audio__digital_audio_out_volume`.
 - Local preferences in device-protected storage hold the opt-ins, language and last accepted PCM value. App backup is disabled. No audio is recorded or uploaded. The only exported app component is the TV launcher activity.
+
+## Held-key regression check
+
+The TV controls key repeat and draws the volume bar. On optical output the number can keep moving even if PCM gain stalls. Version 1.1.0 could skip a write whenever the next repeat arrived before a route check finished. Comparing only the final number missed this regression.
+
+- Pause playback. Hold the actual remote key down for at least two seconds in each direction. Record the native media index, digital output readback and release time independently. On the reference TV, the relevant log fields are `setVolumeIndex stream 3` and `getConfigValue_native` for `g_audio__digital_audio_out_volume`. Other firmware may not log them.
+- Require repeated intermediate readbacks during the hold, in the correct direction. Verify the final value after release and check for trailing writes. One Android `input keyevent --longpress` command does not model a multi-second stream of repeats.
+- [PcmWriterTest](../app/src/test/java/org/braviavolume/PcmWriterTest.java) uses a virtual clock with 48 and 66 ms repeats, delayed broadcasts and a 200 ms simulated check/write cycle. It checks actual setter calls, maximum gaps, cancellation, reversals and the final level.
+- With Bluetooth selected, the system should change its own level without writing the optical gain. Check for a brief reconnection burst and no periodic resubmission once stable.
 
 ## Test a change
 

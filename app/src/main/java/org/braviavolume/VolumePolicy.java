@@ -44,7 +44,11 @@ final class VolumePolicy {
     static int change(boolean available, boolean restoring, int previous,
                       int announced, int current, int remembered) {
         if (!available) return PAUSE;
-        if (!valid(current) || announced != current) return IGNORE;
+        if (!valid(current) || !valid(announced)) return IGNORE;
+        // During an established hold the broadcast may trail the actual index.
+        // Treat it as a signal to sample the TV. Never infer a zero or an
+        // intentional wake-up step from a stale broadcast.
+        if (announced != current) return restoring || current == 0 ? IGNORE : current;
         boolean step = valid(previous) && Math.abs(current - previous) == 1;
         if (restoring && !step) return RESTORE;
         if (current == 0 && remembered > 0 && !step) return RESTORE;
@@ -60,8 +64,8 @@ final class VolumePolicy {
         return bluetooth || (pcm && valid(saved));
     }
 
-    // The identity of a request, not just its number, invalidates superseded
-    // work. In A -> B -> A the first write may already have reached the TV.
+    // Only the current request can be retried. A live FOLLOW can still move
+    // forward between its initial notification and the first write.
     static final class Request {
         enum Kind { FOLLOW, RESTORE, CALIBRATE }
 

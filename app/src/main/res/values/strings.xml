@@ -51,7 +51,7 @@
     <string name="apply_note">Align the built-in bar and PCM output</string>
     <string name="cancel">Cancel</string>
     <string name="cal_done">PCM aligned at %1$d</string>
-    <string name="cal_failed">Calibration failed or interrupted. Check the output and try again.</string>
+    <string name="cal_failed">Calibration incomplete. The level may have changed. Check it before retrying.</string>
     <string name="cal_busy">Applying calibration…</string>
     <string name="choose_system">Select Audio system and unmute the TV first.</string>
     <string name="conflict">Disable or remove the other volume app</string>

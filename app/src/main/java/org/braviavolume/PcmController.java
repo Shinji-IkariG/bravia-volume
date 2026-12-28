@@ -36,15 +36,14 @@ final class PcmController implements AutoCloseable {
     private final Runnable prepare = this::prepare;
     private final Runnable restore = this::restore;
     private final Runnable timeout = this::timeout;
-    private final Runnable reconcile = this::reconcileCurrent;
     private final Runnable send = this::send;
-    private volatile Request latest;
+    private final PcmWriter writer;
     private volatile boolean closed;
-    private boolean observerRegistered, busy;
+    private boolean observerRegistered;
     private boolean waiting = true;
-    private long calibrationGeneration;
+    private volatile long calibrationGeneration;
     private Request timedOut;
-    private int connectionAttempts, settleAttempts;
+    private int connectionAttempts, settleAttempts, restoreFailures;
     private Consumer<Boolean> reply;
     private int ownIndex = -1;
     private long ownUntil;
@@ -55,6 +54,24 @@ final class PcmController implements AutoCloseable {
         this.report = report;
         route = new AudioRoute(context);
         backend = new PcmBackend(context, this::connected, this::lost);
+        writer = new PcmWriter(WRITER, main::post, SystemClock::elapsedRealtime,
+                new PcmWriter.Output() {
+                    @Override public boolean available(Request request) {
+                        return !closed && backend.connected() && route.available()
+                                && PcmBackend.granted(context) && enabled(request);
+                    }
+
+                    @Override public int current() { return route.current(); }
+
+                    @Override public boolean stillRouted(Request request) {
+                        return !closed && enabled(request) && backend.connected() && route.candidate();
+                    }
+
+                    @Override public boolean write(int value) throws Exception {
+                        if (BuildConfig.DEBUG) android.util.Log.d("VolumeTest", "PCM submit " + value);
+                        return backend.write(value);
+                    }
+                }, this::complete);
     }
 
     void start() {
@@ -113,7 +130,7 @@ final class PcmController implements AutoCloseable {
         if (closed) return;
         connectionAttempts = 0;
         main.removeCallbacks(prepare);
-        if (latest != null) send();
+        if (writer.latest() != null) send();
         else if (options.optical()) settle();
     }
 
@@ -156,17 +173,17 @@ final class PcmController implements AutoCloseable {
         int announced = event.getIntExtra(AudioRoute.VALUE, -1);
         int previous = event.getIntExtra(AudioRoute.PREVIOUS, -1);
         int current = route.current();
-        if (announced != current) return; // A newer remote event has already won.
+        Request latest = writer.latest();
         if (current == ownIndex && SystemClock.elapsedRealtime() < ownUntil) {
             ownIndex = -1;
             return;
         }
         ownIndex = -1;
         if (latest != null && latest.kind == Kind.FOLLOW && current == latest.target) return;
-        if (current == previous && latest != null && current == latest.initial) return;
-        int target = VolumePolicy.change(route.available(), waiting, previous, announced,
+        int target = VolumePolicy.change(route.candidate(), waiting, previous, announced,
                 current, options.saved());
         if (target == VolumePolicy.IGNORE) return;
+        if (latest != null && latest.kind != Kind.FOLLOW && current == latest.initial && target >= 0) return;
         if (target < 0) {
             settle();
             return;
@@ -178,7 +195,7 @@ final class PcmController implements AutoCloseable {
     private void settle() {
         cancel();
         waiting = true;
-        settleAttempts = 0;
+        settleAttempts = restoreFailures = 0;
         ownIndex = -1;
         if (!options.optical() || closed) return;
         report.accept(State.PAUSED);
@@ -224,75 +241,75 @@ final class PcmController implements AutoCloseable {
         waiting = kind == Kind.RESTORE;
         timedOut = null;
         main.removeCallbacks(restore);
-        main.removeCallbacks(reconcile);
         main.removeCallbacks(send);
         main.removeCallbacks(timeout);
-        latest = new Request(kind, target, current, SystemClock.elapsedRealtime() + TIMEOUT_MS);
+        writer.offer(new Request(kind, target, current, SystemClock.elapsedRealtime() + TIMEOUT_MS));
         main.postDelayed(timeout, TIMEOUT_MS);
         report.accept(State.WRITING);
         send();
     }
 
-    private boolean eligible(Request request) {
-        if (closed || request != latest || !backend.connected()
-                || (request.kind == Kind.CALIBRATE
-                    ? calibrationGeneration != options.generation() : !options.optical())) return false;
-        boolean available = route.available() && PcmBackend.granted(context);
-        return request.eligible(latest, route.current(), available, SystemClock.elapsedRealtime());
+    private boolean enabled(Request request) {
+        return request.kind == Kind.CALIBRATE
+                ? calibrationGeneration == options.generation() : options.optical();
     }
 
     private void send() {
         main.removeCallbacks(send);
-        Request request = latest;
-        if (closed || request == null || busy || !backend.connected()) return;
-        busy = true;
-        request.attempts++;
-        WRITER.execute(() -> {
-            boolean ok = false;
-            try {
-                if (eligible(request)) ok = backend.write(request.target);
-            } catch (Exception | LinkageError failed) {
-                // A failed transaction is never a successful calibration.
-            }
-            final boolean result = ok;
-            main.post(() -> complete(request, result));
-        });
+        if (!closed && backend.connected()) writer.send();
     }
 
-    private void complete(Request request, boolean written) {
-        busy = false;
+    private void complete(Request request, int result, boolean sameOperation) {
         if (closed) return;
-        if (request != latest) {
-            // The previous transaction may have physically completed. Always
-            // submit the newest value even if it equals our previous memory.
-            if (written && timedOut == request && latest == null) repair(request);
+        Request latest = writer.latest();
+        if (!sameOperation || latest == null) {
+            if (result >= 0 && timedOut == request && latest == null) repair(request);
             else send();
             return;
         }
-        if (!eligible(request)) {
-            if (!route.available()) settle();
-            else if (options.optical() && route.current() != request.initial) {
-                // Let an already queued volume broadcast choose the new target.
-                if (waiting) {
-                    settle();
-                } else {
-                    cancel();
-                    main.removeCallbacks(reconcile);
-                    main.postDelayed(reconcile, 140);
-                }
-            } else timeout();
+        if (!enabled(latest) || !backend.connected() || result == PcmWriter.BLOCKED
+                || !route.candidate()) {
+            settle();
             return;
         }
-        if (!written) {
-            if (request.retry(latest, route.current(), route.available(), SystemClock.elapsedRealtime())) {
-                main.postDelayed(send, 250L << (request.attempts - 1));
-            } else timeout();
+
+        if (request.kind == Kind.FOLLOW) {
+            // The setter may have sampled a newer index than the notification.
+            // Only successful writes advance memory. Never change the TV's
+            // native volume here, including when it changes during a write.
+            if (result >= 0) options.remember(result, false);
+            int current = route.current();
+            switch (PcmWriter.afterFollow(request, latest, result, current)) {
+                case FINISHED: done(); break;
+                case SEND_PENDING: send(); break;
+                case RESAMPLE: followCurrent(current); break;
+                case RETRY: retry(request); break;
+                case EXPIRED: timeout(); break;
+            }
+            return;
+        }
+
+        if (result == PcmWriter.CANCELLED) {
+            timeout();
+            return;
+        }
+        if (result == PcmWriter.FAILED) {
+            retry(request);
+            return;
+        }
+        if (result == PcmWriter.MOVED || !request.eligible(latest, route.current(),
+                route.available(), SystemClock.elapsedRealtime())) {
+            if (waiting || !route.candidate()) settle();
+            else {
+                cancel();
+                if (options.optical()) followCurrent(route.current());
+            }
             return;
         }
 
         // A calibration or restore changes the native bar only after Sony
         // accepts the PCM value. Never roll back an intervening remote key.
-        boolean changedNative = request.kind != Kind.FOLLOW && request.target != request.initial;
+        boolean changedNative = request.target != request.initial;
         if (changedNative) {
             ownIndex = request.target;
             ownUntil = SystemClock.elapsedRealtime() + 2_000;
@@ -310,34 +327,50 @@ final class PcmController implements AutoCloseable {
         }
         waiting = false;
         options.remember(request.target, request.kind == Kind.CALIBRATE);
-        if (BuildConfig.DEBUG) android.util.Log.d("VolumeTest", request.kind + "=" + request.target);
-        latest = null;
+        done();
+    }
+
+    private void retry(Request request) {
+        if (request.retry(writer.latest(), route.current(), route.candidate(), SystemClock.elapsedRealtime())) {
+            main.postDelayed(send, 250L << (request.attempts - 1));
+        } else timeout();
+    }
+
+    private void done() {
+        writer.cancel();
         main.removeCallbacks(timeout);
         report.accept(State.READY);
         finish(true);
     }
 
-    private void reconcileCurrent() {
-        if (closed || waiting || latest != null || !options.optical()) return;
-        if (!route.available() || route.current() == 0) {
+    private void followCurrent(int current) {
+        if (current == 0) {
+            // Give the explicit 1 -> 0 broadcast a chance to arrive. A mute
+            // or a route transition must never turn a transient zero into memory.
             settle();
-            return;
+        } else if (VolumePolicy.valid(current)) {
+            request(Kind.FOLLOW, current, current);
+        } else {
+            settle();
         }
-        int value = route.current();
-        request(Kind.FOLLOW, value, value);
     }
 
     private void repair(Request stale) {
         timedOut = null;
-        if (!closed && latest == null && options.optical() && route.available()
-                && route.current() == stale.initial && stale.kind != Kind.FOLLOW) {
-            request(Kind.FOLLOW, stale.initial, stale.initial);
+        if (closed || writer.latest() != null || !options.optical() || !route.available()
+                || route.current() != stale.initial || stale.kind == Kind.FOLLOW) return;
+        if (stale.kind == Kind.RESTORE || stale.initial == 0) {
+            // A failed wake-up must not turn a temporary zero into the saved gain.
+            waiting = true;
+            if (++restoreFailures <= 2) main.postDelayed(restore, SETTLE_MS);
+        } else {
+            followCurrent(stale.initial);
         }
     }
 
     private void timeout() {
-        if (latest == null || closed) return;
-        Request expired = latest;
+        Request expired = writer.latest();
+        if (expired == null || closed) return;
         cancel();
         timedOut = expired;
         report.accept(State.FAILED);
@@ -351,11 +384,10 @@ final class PcmController implements AutoCloseable {
 
     private void cancel() {
         timedOut = null;
-        latest = null;
+        writer.cancel();
         main.removeCallbacks(send);
         main.removeCallbacks(timeout);
         main.removeCallbacks(restore);
-        main.removeCallbacks(reconcile);
         finish(false);
     }
 

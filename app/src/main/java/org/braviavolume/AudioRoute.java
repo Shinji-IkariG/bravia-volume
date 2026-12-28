@@ -75,6 +75,14 @@ final class AudioRoute {
                 ? speakers() : null);
     }
 
+    // Quick exclusion for the main looper. A positive result is only a candidate.
+    // The writer checks the Sony speaker preference before touching PCM.
+    boolean candidate() {
+        if (!awake() || muted()) return false;
+        int mask = devices();
+        return mask != 0 && (mask & ~(VolumePolicy.SPEAKER | VolumePolicy.SPDIF)) == 0;
+    }
+
     boolean available() {
         return awake() && !muted() && range() && route() == Route.SYSTEM;
     }

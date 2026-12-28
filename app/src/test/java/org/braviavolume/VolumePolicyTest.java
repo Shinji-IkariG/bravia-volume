@@ -75,9 +75,12 @@ public final class VolumePolicyTest {
         assertEquals(90, change(true, true, 91, 90, 90, 42));
     }
 
-    @Test public void ignoreSupersededBroadcastsWhileHoldingKey() {
+    @Test public void staleBroadcastFollowsLiveLevelOnlyOnStableNonzeroRoute() {
         for (int i = 100; i > 65; i--)
-            assertEquals(IGNORE, change(true, false, i, i - 1, 64, 100));
+            assertEquals(64, change(true, false, i, i - 1, 64, 100));
+        assertEquals(IGNORE, change(true, false, 3, 2, 0, 100));
+        assertEquals(IGNORE, change(true, true, 3, 2, 1, 100));
+        assertEquals(IGNORE, change(true, false, 3, -1, 1, 100));
         assertEquals(64, change(true, false, 65, 64, 64, 100));
         assertEquals(100, change(true, false, 99, 100, 100, 64));
     }

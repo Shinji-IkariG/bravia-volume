@@ -51,7 +51,7 @@
     <string name="apply_note">同步設定原生音量條和 PCM 輸出</string>
     <string name="cancel">取消</string>
     <string name="cal_done">PCM 已對齊到 %1$d</string>
-    <string name="cal_failed">校準失敗或被中斷，請檢查輸出後重試。</string>
+    <string name="cal_failed">校準未完成，音量可能已改變。請確認後重試。</string>
     <string name="cal_busy">正在套用校準…</string>
     <string name="choose_system">請先選擇「音響系統」並解除電視靜音。</string>
     <string name="conflict">請停用或解除安裝另一個音量工具</string>

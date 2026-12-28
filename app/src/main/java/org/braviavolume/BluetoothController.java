@@ -22,6 +22,9 @@ import java.util.function.Consumer;
 final class BluetoothController implements AutoCloseable {
     enum State { OFF, CHECKING, SUBMITTED, RETRYING, UNAVAILABLE }
 
+    // Additional Sony/Android TV notification when switching between connected speakers.
+    private static final String ACTIVE_DEVICE =
+            "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED";
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -59,11 +62,13 @@ final class BluetoothController implements AutoCloseable {
         transaction = resolved;
         IntentFilter filter = new IntentFilter();
         filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
+        filter.addAction(ACTIVE_DEVICE);
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         try {
-            context.registerReceiver(events, filter);
+            int receiverFlags = android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0;
+            context.registerReceiver(events, filter, receiverFlags);
             registered = true;
         } catch (RuntimeException denied) {
             unavailable();
@@ -105,6 +110,9 @@ final class BluetoothController implements AutoCloseable {
                 int next = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
                 if (next == BluetoothAdapter.STATE_ON) restart();
                 if (next == BluetoothAdapter.STATE_OFF) cancel();
+            } else if (ACTIVE_DEVICE.equals(action)) {
+                if (intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE) != null
+                        && hasAudioDevice()) restart();
             } else if (BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(action)) {
                 int next = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1);
                 if (next == BluetoothProfile.STATE_CONNECTED) restart();
@@ -164,7 +172,7 @@ final class BluetoothController implements AutoCloseable {
         }
         publish(result);
         if (closed || ticket != generation || !awake()) return;
-        long delay = schedule.next(result == State.SUBMITTED, hasAudioDevice());
+        long delay = schedule.next(result == State.SUBMITTED);
         if (delay > 0) main.postDelayed(submit, delay);
     }
 
@@ -207,7 +215,7 @@ final class BluetoothController implements AutoCloseable {
     static final class Schedule {
         // Denser checks in the first 100 ms cover the short A2DP/AVRCP race.
         private static final long[] GAPS = {35, 65, 200, 450, 1750, 3500, 6000};
-        private static final long KEEP_ALIVE = 60_000;
+        private static final long MAX_RETRY = 60_000;
         private int step;
         private long retry = 500;
 
@@ -216,15 +224,15 @@ final class BluetoothController implements AutoCloseable {
             retry = 500;
         }
 
-        long next(boolean submitted, boolean connected) {
+        long next(boolean submitted) {
             if (step < GAPS.length) return GAPS[step++];
             if (!submitted) {
                 long delay = retry;
-                retry = Math.min(KEEP_ALIVE, retry * 2);
+                retry = Math.min(MAX_RETRY, retry * 2);
                 return delay;
             }
             retry = 500;
-            return connected ? KEEP_ALIVE : 0;
+            return 0; // The system retains this mode until it renegotiates the audio device.
         }
     }
 }
