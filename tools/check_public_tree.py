@@ -28,7 +28,15 @@ COMPONENTS = {
 }
 WRAPPER = "gradle/wrapper/gradle-wrapper.jar"
 WRAPPER_SHA = "d3b261c2820e9e3d8d639ed084900f11f4a86050a8f83342ade7b6bc9b0d2bdd"
+# Pin exact device captures after visual and metadata review. Only the
+# current files can be staged. Keep retired checksums for history audits.
+SCREENSHOTS = {
+    "docs/dashboard.png": "8f0a4a5bdff696854e0b0d39e4597e824bea62fed9bd4b868054e62f1648770f",
+    "docs/dashboard.zh-CN.png": "a1f12dfa683e5d9c716a8184efc9d5ee3d4dd1ed10b3abc40dd66163df955c04",
+}
+RETIRED_SCREENSHOTS = {}
 ALLOWED = {
+    *SCREENSHOTS,
     ".gitignore", ".gitattributes", "README.md", "README.zh-CN.md",
     "docs/testing.md", "docs/testing.zh-CN.md", "tools/check_public_tree.py",
     "tools/test_public_tree.py", "tools/check_apks.py", "tools/sign_release.py",
@@ -95,12 +103,17 @@ def check_content(path, data):
     return content
 
 
-def check(path, data, mode=None):
+def check(path, data, mode=None, historical=False):
     if path not in ALLOWED:
         flag(path, "file is outside the public allowlist")
         return
     if mode and mode not in ("100644", "100755"):
         flag(path, "unsupported Git file mode")
+        return
+    if path in SCREENSHOTS:
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != SCREENSHOTS[path] and not (historical and digest in RETIRED_SCREENSHOTS.get(path, ())):
+            flag(path, "unreviewed screenshot")
         return
     if path == WRAPPER:
         if hashlib.sha256(data).hexdigest() != WRAPPER_SHA:
@@ -230,7 +243,7 @@ def check_git():
             if kind != "blob":
                 flag(name, "unsupported history object")
             else:
-                check(name, git("cat-file", "blob", blob), mode)
+                check(name, git("cat-file", "blob", blob), mode, historical=True)
     for line in git("for-each-ref", "--format=%(objectname) %(objecttype) %(refname)").decode().splitlines():
         object_id, kind, name = line.split(maxsplit=2)
         label = "Git ref " + hashlib.sha256(name.encode()).hexdigest()[:12]

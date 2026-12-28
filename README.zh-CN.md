@@ -6,6 +6,8 @@
 
 **[下载 APK](https://github.com/Shinji-IkariG/bravia-volume/releases/latest/download/bravia-volume.apk)** · [发行版和校验值](https://github.com/Shinji-IkariG/bravia-volume/releases/latest) · [测试与开发](docs/testing.zh-CN.md)
 
+![电视端的 BRAVIA 音量主界面，蓝牙和光纤 PCM 分别控制](docs/dashboard.zh-CN.png)
+
 | 遇到的情况 | 启用功能 | 工作方式 |
 | --- | --- | --- |
 | 蓝牙音量条在动，音箱依然很响 | **蓝牙音量修复** | 开机及重新连接时请求由电视本地调节输出，对电视上的所有蓝牙音频设备生效。 |

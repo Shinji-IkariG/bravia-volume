@@ -6,6 +6,8 @@ Use the Sony TV remote to control Bluetooth speakers and optical PCM output. One
 
 **[Download the APK](https://github.com/Shinji-IkariG/bravia-volume/releases/latest/download/bravia-volume.apk)** · [Releases and checksums](https://github.com/Shinji-IkariG/bravia-volume/releases/latest) · [Tests and development](docs/testing.md)
 
+![BRAVIA Volume on Android TV with independent controls for Bluetooth and optical PCM](docs/dashboard.png)
+
 | If you hear this | Turn on | What changes |
 | --- | --- | --- |
 | A Bluetooth speaker stays loud while the TV volume bar moves | **Bluetooth volume** | Requests TV-side gain control at startup and on reconnection. The change affects all Bluetooth audio devices on the TV. |

@@ -48,6 +48,11 @@ with tempfile.TemporaryDirectory() as tmp:
     unknown.symlink_to("README.md")
     scan(False)
     unknown.unlink()
+    screenshot = repo / "docs/dashboard.png"
+    with screenshot.open("ab") as stream:
+        stream.write(b"unreviewed")
+    scan(False)
+    git("restore", "--", "docs/dashboard.png")
     wrapper = repo / "gradle/wrapper/gradle-wrapper.jar"
     wrapper.write_bytes(b"invalid")
     scan(False)
@@ -83,4 +88,4 @@ with tempfile.TemporaryDirectory() as tmp:
     git("tag", "-d", "test")
     git("commit", "--allow-empty", "-qm", fake_mail)
     scan(False)
-    print("PASS: identities, local-only files, symlinks, wrapper, manifest, index, tags and history")
+    print("PASS: identities, local-only files, symlinks, screenshots, wrapper, manifest, index, tags and history")
